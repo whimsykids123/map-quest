@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Map Quest">
-<meta name="description" content="Fly helicopter missions to learn the US states, world countries and capitals.">
+<meta name="description" content="Fly missions to learn the US states, world countries and capitals.">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <title>Map Quest</title>
@@ -250,7 +250,7 @@ header .pill{color:var(--hdrink);opacity:.8}
 #heli{color:var(--heli)}
 
 /* ===== instrument strip (replaces the old top section) ===== */
-.bar[hidden],.pill[hidden]{display:none!important}
+.bar[hidden],.pill[hidden],.sel[hidden]{display:none!important}
 .fig svg.mqi{position:static;inset:auto;width:40px;height:40px}
 #qcard{display:none!important}
 .strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-bottom:10px}
@@ -306,8 +306,17 @@ header .pill{color:var(--hdrink);opacity:.8}
 .sp{border:2px solid var(--line);border-radius:10px;padding:0;overflow:hidden;background:none;text-align:left;cursor:pointer;color:var(--ink)}
 .sp:hover{border-color:var(--mut)}.sp[aria-pressed=true]{border-color:var(--blue)}
 .sp .pv{height:74px;position:relative}.sp .pv i{position:absolute;display:block}
-.sp .nm{display:block;padding:7px 10px;font-size:13px;font-weight:600;background:var(--panel)}
+.sp .nm{display:block;padding:7px 10px;font-size:13px;font-weight:600;background:var(--panel)}.sp .nm small{display:block;font-size:11px;font-weight:400;color:var(--mut)}
 @media(max-width:600px){.sp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sp .pv{height:62px}}
+
+@media(max-width:700px){
+ .strip .sel{flex:1 1 28%;min-width:0;font-size:13px;padding:0 24px 0 10px;background-position:right 8px center}
+ .strip .inst{order:3;flex:1 1 auto;width:auto;min-width:0;gap:10px;padding:0 10px}
+ .strip .acts{order:4;margin-left:auto}
+ .strip .acts .btn{padding:0 10px}
+ .ins>i{display:none}.ins b{font-size:13px}.fuel{width:34px}
+ #score::after{content:' pts';font-size:11px;color:var(--mut)}
+}
 header{padding-top:max(10px,env(safe-area-inset-top))!important}
 </style>
 </head>
@@ -346,6 +355,7 @@ header{padding-top:max(10px,env(safe-area-inset-top))!important}
   </div>
   <div class="strip">
     <select class="sel" id="modeSel" aria-label="Game mode"><option value="mix">Mission</option><option value="clock">Scramble · 60s</option><option value="daily">Daily sortie</option><option value="multi">Multiplayer</option><option value="study">Study</option></select>
+    <select class="sel" id="typeSel" aria-label="Question type"><option value="mix">Mixed</option><option value="states">States</option><option value="capitals">Capitals</option><option value="identify">Identify</option><option value="capq">Capital quiz</option></select>
     <select class="sel" id="regSel" aria-label="Region"></select>
     <div class="inst"><span class="ins"><i>WPT</i><b id="qn"></b></span><span class="dots" id="dots"></span><span class="ins"><i id="combolbl">Fuel</i><b id="combo"></b></span><span class="ins"><i>Score</i><b id="score">0</b></span></div>
     <div class="acts" id="acts"></div>
@@ -724,16 +734,25 @@ function ask(){
   if((!round.clock&&round.i>=RN())||(round.fuel!=null&&round.fuel<=0)){finish();return}
   if(round.party)round.party.turn=round.i%round.party.players.length;
   cur=next();if(!cur){setQ('','Nothing to quiz here');return}round.used.push(cur.id);store.recent=[cur.id,...(store.recent||[]).filter(x=>x!==cur.id)].slice(0,Math.min(20,Math.floor(pool().length*.4)));
-  qtype=round.race?'find':round.party?(round.party.type==='mix'?['find','name','clue'][Math.floor(round.i/round.party.players.length)%3]:'find'):mode==='clock'?'find':(mode==='mix'||mode==='daily')?['find','name','clue'][round.i%3]:mode;t0=performance.now();head();
-  const hs=round.clock?[['skip','Skip']]:[['hint','Hint'],['skip','Show me']];
+  const QT=store.qt||'mix',ROT=['find','name','clue','capq'],QMAP={states:'find',capitals:'clue',identify:'name',capq:'capq'};
+  qtype=round.race?'find':round.party?(round.party.type==='mix'?ROT[Math.floor(round.i/round.party.players.length)%4]:'find'):mode==='clock'?(QT==='capitals'||QT==='capq'?'clue':'find'):mode==='daily'?ROT[round.i%4]:(QMAP[QT]||ROT[round.i%4]);t0=performance.now();head();
+  const hs=round.clock?[['skip','Skip']]:[['hint','Hint'],['skip','Show']];
+  if(qtype==='capq'&&!cur.cap)qtype='find';
   if(qtype==='find'){setQ(`${pre()}Tower: proceed to`,cur.n);acts(round.race?[['skip','Skip']]:hs)}
   if(qtype==='clue'){setQ(`${pre()}Tower: proceed to the ${noun()} whose capital is`,cur.cap||cur.n,'');acts(hs)}
   if(qtype==='name'){
-    setQ(`${pre()}Identify the flashing ${noun()}`,'Where are we?');acts([['skip','Show me']]);pulse(cur.id);
+    setQ(`${pre()}Identify the flashing ${noun()}`,'Where are we?');acts([['skip','Show']]);pulse(cur.id);
     const P=round.queue?items().filter(i=>i.q):pool();
     const near=P.filter(i=>i.id!==cur.id).sort((a,b)=>Math.hypot(a.c[0]-cur.c[0],a.c[1]-cur.c[1])-Math.hypot(b.c[0]-cur.c[0],b.c[1]-cur.c[1])).slice(0,7);
     const opts=[cur,...near.sort(()=>Math.random()-.5).slice(0,3)].sort(()=>Math.random()-.5);
     const ch=$('#choices');ch.hidden=false;ch.innerHTML=opts.map((o,k)=>`<button data-ch="${esc(o.id)}"><kbd>${k+1}</kbd>${esc(o.n)}</button>`).join('');
+  }
+  if(qtype==='capq'){
+    setQ(`${pre()}What's the capital of`,cur.n);acts([['skip','Show']]);mark(cur.id,'hl');
+    const P=(round.queue?items().filter(i=>i.q):pool()).filter(i=>i.cap&&i.id!==cur.id&&i.cap!==cur.cap);
+    const near=P.sort((a,b)=>Math.hypot(a.c[0]-cur.c[0],a.c[1]-cur.c[1])-Math.hypot(b.c[0]-cur.c[0],b.c[1]-cur.c[1])).slice(0,8);
+    const opts=[cur,...near.sort(()=>Math.random()-.5).slice(0,3)].sort(()=>Math.random()-.5);
+    const ch=$('#choices');ch.hidden=false;ch.innerHTML=opts.map((o,k)=>`<button data-ch="${esc(o.id)}"><kbd>${k+1}</kbd>${esc(o.cap)}</button>`).join('');
   }
 }
 function scoreIt(first){if(round&&round.party){paint();return}const p=rec(cur.id),was=p.b;if(first){p.b=Math.min(5,p.b+1);p.r++}else{p.b=0;p.w++}save();paint();
@@ -753,13 +772,13 @@ function correct(){
 }
 function reveal(){locked=true;round.combo=0;round.res[round.i]='x';round.miss.push(cur.n);showIc=cur.id;scoreIt(false);clearMarks();pulse(cur.id);bigIc(cur);snd(SFX.bad);
   if(round.fuel!=null)round.fuel-=20;setQ(round.clock?'Skipped':round.fuel!=null&&round.fuel<=0?'Out of fuel — mission aborted':'Waypoint missed — here it is',cur.n,round.clock?'':factLine(cur),'+0','no');
-  if(qtype==='name')for(const b of $('#choices').children)b.classList.toggle('right',b.dataset.ch===cur.id);
+  if(qtype==='name'||qtype==='capq')for(const b of $('#choices').children)b.classList.toggle('right',b.dataset.ch===cur.id);
   round.i++;head();acts([]);racePush();autoNext(round.clock?1100:round.race?2200:4000)}
 function wrongMsg(t){const f=$('#fb');f.textContent=t;f.className='fb no';snd(SFX.bad);syncBanner()}
 function pick(id){
   const i=byId(id);if(!i||!i.q)return;
   if(mode==='study'){studySel=id;clearMarks();mark(id,'hl');bigIc(i);const p=prog()[id];setQ(i.r||'',i.n,factLine(i),p&&(p.r||p.w)?`Your record: ${p.r} right, ${p.w} missed`:'','ok');return}
-  if(locked||qtype==='name'||!round)return;
+  if(locked||qtype==='name'||qtype==='capq'||!round)return;
   if(id===cur.id)correct();
   else{tries++;mark(id,'badf',1100);
     if(round.clock){round.end-=2000;wrongMsg(`Negative — that's ${i.n}. −2 seconds`);if(tries>=3)reveal();return}
@@ -795,7 +814,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(
   if(k==='again'){if(mode==='party')startParty();else if(mode==='race')raceStart();else newRound()}if(k==='skip'&&!locked)reveal();
   if(k==='hint'&&!locked&&!round.hint){round.hint=1;const c=cur.c,s=mapKey==='us'?380:260,o=(Math.random()-.5)*s*.4;
     flyTo(fitBox([c[0]-s/2+o,c[1]-s*.3,c[0]+s/2+o,c[1]+s*.3],0));const f=$('#fb');f.textContent=`It's somewhere in this area${cur.r&&region==='All'?' — '+cur.r:''}`;f.className='fb';syncBanner()}});
-document.addEventListener('keydown',e=>{if(qtype==='name'&&!locked&&/^[1-4]$/.test(e.key)){const b=$('#choices').children[+e.key-1];if(b)b.click()}});
+document.addEventListener('keydown',e=>{if((qtype==='name'||qtype==='capq')&&!locked&&/^[1-4]$/.test(e.key)){const b=$('#choices').children[+e.key-1];if(b)b.click()}});
 function setMode(m){mode=m;{const tr=document.getElementById('trail');if(tr)tr.style.opacity=0}if(typeof syncSel==='function')setTimeout(syncSel);document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m||(b.dataset.mode==='multi'&&(m==='party'||m==='race'))));stopTimers();if(m!=='race'&&RX.peer)raceLeave();
   if(m==='daily'&&region!=='All'){region='All';draw()}
   showIc=null;bigIc(null);clearMarks();$('#over').classList.remove('on');
@@ -937,19 +956,20 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(
   if(k==='rquit'||k==='rback'){raceLeave();raceLobby()}});
 
 
-// ---- helicopter ----
+// ---- vehicles (one per theme) ----
+const VEHCOL={"cockpit": "#e6edf3", "flag": "#1c2a44", "nv": "#a6ffa6", "desert": "#3b3222", "chart": "#8a1c7c", "arctic": "#13293d", "sunset": "#ffe9d6", "navy": "#e8f1fa", "vintage": "#3e2b1c", "army": "#e4e6d4", "blueprint": "#ffffff", "clean": "#1c2430"},VEHICLE={"cockpit": "heli", "flag": "jeep", "nv": "apache", "desert": "tank", "chart": "cessna", "arctic": "snowmobile", "sunset": "jet", "navy": "ship", "vintage": "biplane", "army": "chinook", "blueprint": "drone", "clean": "airliner"},VEHNAME={"cockpit": "Black Hawk", "flag": "Army jeep", "nv": "Apache", "desert": "Tank", "chart": "Cessna", "arctic": "Snowmobile", "sunset": "Fighter jet", "navy": "Destroyer", "vintage": "Biplane", "army": "Chinook", "blueprint": "Drone", "clean": "Airliner"};
 const heli={x:0,y:0,a:0,on:false};
 const NM=()=>mapKey==='us'?2.4:21;
 function heliHome(){const b=regionBox();heli.x=(b[0]+b[2])/2;heli.y=(b[1]+b[3])/2;heli.a=0;drawHeli()}
 function drawHeli(){const g=$('#heli');if(!vb||mode==='study'||!round){g.innerHTML='';return}const u=vb.w/fig.clientWidth,s=34*u/40;
-  g.innerHTML=`<g transform="translate(${heli.x} ${heli.y}) rotate(${heli.a}) scale(${s})"><use href="#heli-s" x="-20" y="-20" width="40" height="40"/></g>`}
+  g.innerHTML=`<g transform="translate(${heli.x} ${heli.y}) rotate(${heli.a}) scale(${s})"><use href="#veh-${VEHICLE[document.documentElement.dataset.skin||'cockpit']||'heli'}" x="-20" y="-20" width="40" height="40"/></g>`}
 let heliAnim=0;
 function flyTo2(i){const x0=heli.x,y0=heli.y,x1=i.c[0],y1=i.c[1],d=Math.hypot(x1-x0,y1-y0);if(round)round.nm+=d*NM();
   heli.a=Math.atan2(y1-y0,x1-x0)*180/Math.PI+90;const tr=$('#trail');const u=vb?vb.w/fig.clientWidth:1;
   tr.setAttribute('d',`M${x0} ${y0}L${x1} ${y1}`);tr.setAttribute('stroke-width',1.5*u);tr.setAttribute('stroke-dasharray',`${4*u} ${4*u}`);tr.style.stroke='var(--blue)';tr.style.opacity=.8;
   cancelAnimationFrame(heliAnim);if(reduce||d<1){heli.x=x1;heli.y=y1;drawHeli();return}const st=performance.now(),D=Math.min(900,300+d*2);
   const step=n=>{let k=Math.min(1,(n-st)/D);k=k<.5?2*k*k:1-(-2*k+2)**2/2;heli.x=x0+(x1-x0)*k;heli.y=y0+(y1-y0)*k;drawHeli();if(k<1)heliAnim=requestAnimationFrame(step);else setTimeout(()=>{tr.style.opacity=0},600)};heliAnim=requestAnimationFrame(step)}
-$('#symdefs').insertAdjacentHTML('beforeend','<symbol id="heli-s" viewBox="-20 -20 40 40"><g fill="currentColor"><ellipse cx="0" cy="1" rx="4.4" ry="7.5"/><rect x="-1" y="6" width="2" height="12" rx="1"/><rect x="-4.5" y="16" width="9" height="1.8" rx=".9"/><ellipse cx="0" cy="-3" rx="2.6" ry="3" style="fill:var(--blue)"/></g><g><rect x="-18" y="-.8" width="36" height="1.6" rx=".8" fill="currentColor" opacity=".85"/><rect x="-.8" y="-18" width="1.6" height="36" rx=".8" fill="currentColor" opacity=".85"/><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="0.35s" repeatCount="indefinite"/></g><circle r="1.5" fill="#b3261e"/></symbol>');
+$('#symdefs').insertAdjacentHTML('beforeend','<symbol id="veh-heli" viewBox="-20 -20 40 40"><g fill="currentColor"><ellipse cx="0" cy="1" rx="4.4" ry="7.5"/><rect x="-1" y="6" width="2" height="12" rx="1"/><rect x="-4.5" y="16" width="9" height="1.8" rx=".9"/></g><ellipse cx="0" cy="-3" rx="2.6" ry="3" style="fill:var(--blue)"/><g><rect x="-18.0" y="-0.8" width="36" height="1.6" rx="0.8" fill="currentColor" opacity=".85" transform="rotate(0.0 0 0)"/><rect x="-18.0" y="-0.8" width="36" height="1.6" rx="0.8" fill="currentColor" opacity=".85" transform="rotate(90.0 0 0)"/><animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="0.35s" repeatCount="indefinite"/></g><circle r="1.5" fill="#b3261e"/></symbol><symbol id="veh-jeep" viewBox="-20 -20 40 40"><rect x="-8" y="-10" width="3" height="5.5" rx="1.2" fill="currentColor" opacity=".65"/><rect x="-8" y="4" width="3" height="5.5" rx="1.2" fill="currentColor" opacity=".65"/><rect x="5" y="-10" width="3" height="5.5" rx="1.2" fill="currentColor" opacity=".65"/><rect x="5" y="4" width="3" height="5.5" rx="1.2" fill="currentColor" opacity=".65"/><rect x="-5.8" y="-13" width="11.6" height="25" rx="2.6" fill="currentColor"/><rect x="-5.2" y="-3.4" width="10.4" height="1.8" rx=".6" style="fill:var(--blue)"/><path d="M0 -11.7l0.9279999999999999 1.92h2.08l-1.6640000000000001 1.2160000000000002.2 2.048-1.8239999999999998-1.2160000000000002-1.8239999999999998 1.2160000000000002.2-2.048-1.6640000000000001-1.2160000000000002h2.08z" style="fill:var(--bg)"/><circle cx="0" cy="13.6" r="2.4" fill="currentColor" opacity=".7"/></symbol><symbol id="veh-tank" viewBox="-20 -20 40 40"><rect x="-9.5" y="-12" width="4" height="24" rx="1.2" fill="currentColor" opacity=".6"/><rect x="5.5" y="-12" width="4" height="24" rx="1.2" fill="currentColor" opacity=".6"/><rect x="-6.5" y="-11" width="13" height="22" rx="2" fill="currentColor"/><rect x="-1.1" y="-19" width="2.2" height="16" rx="1" fill="currentColor"/><circle cx="0" cy="2" r="5" fill="currentColor" stroke="var(--bg)" style="stroke:var(--bg)" stroke-width="1"/><circle cx="0" cy="2" r="1.6" style="fill:var(--blue)"/></symbol><symbol id="veh-cessna" viewBox="-20 -20 40 40"><ellipse cx="0" cy="0" rx="2.4" ry="12" fill="currentColor"/><rect x="-17" y="-5" width="34" height="3.6" rx="1.6" fill="currentColor"/><rect x="-6.5" y="8.5" width="13" height="2.4" rx="1.1" fill="currentColor"/><rect x="-1.2" y="-6" width="2.4" height="3" rx="1" style="fill:var(--blue)"/><g><rect x="-5" y="-12.6" width="10" height="1.1" rx=".5" style="fill:var(--blue)" opacity=".8"/><animateTransform attributeName="transform" type="rotate" from="0 0 -12.05" to="360 0 -12.05" dur="0.2s" repeatCount="indefinite"/></g></symbol><symbol id="veh-apache" viewBox="-20 -20 40 40"><g fill="currentColor"><ellipse cx="0" cy="0" rx="3" ry="9"/><rect x="-.9" y="7" width="1.8" height="11" rx=".9"/><rect x="-4" y="16.4" width="8" height="1.6" rx=".8"/><rect x="-8.5" y="-.5" width="17" height="2.2" rx="1"/><circle cx="-8" cy=".6" r="1.4"/><circle cx="8" cy=".6" r="1.4"/></g><ellipse cx="0" cy="-5" rx="1.8" ry="2.4" style="fill:var(--blue)"/><ellipse cx="0" cy="-1" rx="1.8" ry="2" style="fill:var(--blue)" opacity=".7"/><g><rect x="-17.0" y="-0.8" width="34" height="1.6" rx="0.8" fill="currentColor" opacity=".85" transform="rotate(0.0 0 0)"/><rect x="-17.0" y="-0.8" width="34" height="1.6" rx="0.8" fill="currentColor" opacity=".85" transform="rotate(45.0 0 0)"/><rect x="-17.0" y="-0.8" width="34" height="1.6" rx="0.8" fill="currentColor" opacity=".85" transform="rotate(90.0 0 0)"/><rect x="-17.0" y="-0.8" width="34" height="1.6" rx="0.8" fill="currentColor" opacity=".85" transform="rotate(135.0 0 0)"/><animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="0.3s" repeatCount="indefinite"/></g></symbol><symbol id="veh-snowmobile" viewBox="-20 -20 40 40"><rect x="-6.4" y="-17" width="1.8" height="11" rx=".9" fill="currentColor" opacity=".7"/><rect x="4.6" y="-17" width="1.8" height="11" rx=".9" fill="currentColor" opacity=".7"/><rect x="-5" y="-10" width="10" height="20" rx="3.5" fill="currentColor"/><rect x="-3.5" y="8" width="7" height="8" rx="1.5" fill="currentColor" opacity=".7"/><path d="M-4 -6q4-3.5 8 0" fill="none" stroke-width="1.8" style="stroke:var(--blue)"/><rect x="-2.2" y="-1" width="4.4" height="7" rx="1.6" style="fill:var(--bg)" opacity=".6"/></symbol><symbol id="veh-jet" viewBox="-20 -20 40 40"><path d="M0 -17L3 -6 14 5v3.5L3 6l-.6 6.5L6.5 15v2L0 15.8-6.5 17v-2l4.1-2.5L-3 6-14 8.5V5L-3 -6z" fill="currentColor"/><ellipse cx="0" cy="-7.5" rx="1.4" ry="3.4" style="fill:var(--blue)"/></symbol><symbol id="veh-ship" viewBox="-20 -20 40 40"><path d="M-1.5 16q1.5 4 3 0" fill="none" stroke-width="1" opacity=".5" style="stroke:var(--blue)"/><path d="M0 -18C4.5 -12 5.5 -4 5.5 6L4.5 16h-9L-5.5 6C-5.5 -4 -4.5 -12 0 -18z" fill="currentColor"/><rect x="-3" y="-3" width="6" height="8" rx="1" style="fill:var(--bg)" opacity=".55"/><circle cx="0" cy="-9" r="1.8" style="fill:var(--blue)"/><rect x="-.5" y="-14" width="1" height="5" style="fill:var(--blue)"/><circle cx="0" cy="10" r="1.5" style="fill:var(--blue)"/></symbol><symbol id="veh-biplane" viewBox="-20 -20 40 40"><rect x="-2.2" y="-12" width="4.4" height="22" rx="2" fill="currentColor"/><rect x="-15" y="-6.5" width="30" height="4.2" rx="1.6" fill="currentColor"/><rect x="-13" y="-1.6" width="26" height="2" rx="1" fill="currentColor" opacity=".55"/><rect x="-5.5" y="8" width="11" height="2.6" rx="1.2" fill="currentColor"/><circle cx="0" cy="-2" r="1.6" style="fill:var(--blue)"/><g><rect x="-5" y="-12.6" width="10" height="1.2" rx=".5" style="fill:var(--blue)" opacity=".85"/><animateTransform attributeName="transform" type="rotate" from="0 0 -12" to="360 0 -12" dur="0.2s" repeatCount="indefinite"/></g></symbol><symbol id="veh-chinook" viewBox="-20 -20 40 40"><rect x="-3.2" y="-13" width="6.4" height="26" rx="3.2" fill="currentColor"/><rect x="-2" y="-11.5" width="4" height="3" rx="1.2" style="fill:var(--blue)"/><g><rect x="-13.0" y="-10.7" width="26" height="1.4" rx="0.7" fill="currentColor" opacity=".85" transform="rotate(0.0 0 -10)"/><rect x="-13.0" y="-10.7" width="26" height="1.4" rx="0.7" fill="currentColor" opacity=".85" transform="rotate(60.0 0 -10)"/><rect x="-13.0" y="-10.7" width="26" height="1.4" rx="0.7" fill="currentColor" opacity=".85" transform="rotate(120.0 0 -10)"/><animateTransform attributeName="transform" type="rotate" from="0 0 -10" to="360 0 -10" dur="0.4s" repeatCount="indefinite"/></g><g><rect x="-13.0" y="9.3" width="26" height="1.4" rx="0.7" fill="currentColor" opacity=".85" transform="rotate(0.0 0 10)"/><rect x="-13.0" y="9.3" width="26" height="1.4" rx="0.7" fill="currentColor" opacity=".85" transform="rotate(60.0 0 10)"/><rect x="-13.0" y="9.3" width="26" height="1.4" rx="0.7" fill="currentColor" opacity=".85" transform="rotate(120.0 0 10)"/><animateTransform attributeName="transform" type="rotate" from="0 0 10" to="360 0 10" dur="0.4s" repeatCount="indefinite"/></g></symbol><symbol id="veh-drone" viewBox="-20 -20 40 40"><rect x="-1" y="-11" width="2" height="22" rx="1" fill="currentColor" transform="rotate(45)"/><rect x="-1" y="-11" width="2" height="22" rx="1" fill="currentColor" transform="rotate(-45)"/><rect x="-4" y="-4" width="8" height="8" rx="2" fill="currentColor"/><circle r="1.6" style="fill:var(--blue)"/><circle cx="-7.8" cy="-7.8" r="4.6" fill="none" stroke-width=".8" style="stroke:var(--blue)" opacity=".7"/><g><rect x="-11.8" y="-8.3" width="8" height="1" rx=".5" fill="currentColor"/><animateTransform attributeName="transform" type="rotate" from="0 -7.8 -7.8" to="360 -7.8 -7.8" dur="0.15s" repeatCount="indefinite"/></g><circle cx="-7.8" cy="7.8" r="4.6" fill="none" stroke-width=".8" style="stroke:var(--blue)" opacity=".7"/><g><rect x="-11.8" y="7.3" width="8" height="1" rx=".5" fill="currentColor"/><animateTransform attributeName="transform" type="rotate" from="0 -7.8 7.8" to="360 -7.8 7.8" dur="0.15s" repeatCount="indefinite"/></g><circle cx="7.8" cy="-7.8" r="4.6" fill="none" stroke-width=".8" style="stroke:var(--blue)" opacity=".7"/><g><rect x="3.8" y="-8.3" width="8" height="1" rx=".5" fill="currentColor"/><animateTransform attributeName="transform" type="rotate" from="0 7.8 -7.8" to="360 7.8 -7.8" dur="0.15s" repeatCount="indefinite"/></g><circle cx="7.8" cy="7.8" r="4.6" fill="none" stroke-width=".8" style="stroke:var(--blue)" opacity=".7"/><g><rect x="3.8" y="7.3" width="8" height="1" rx=".5" fill="currentColor"/><animateTransform attributeName="transform" type="rotate" from="0 7.8 7.8" to="360 7.8 7.8" dur="0.15s" repeatCount="indefinite"/></g></symbol><symbol id="veh-airliner" viewBox="-20 -20 40 40"><rect x="-2.2" y="-17" width="4.4" height="33" rx="2.2" fill="currentColor"/><path d="M-2 -3L-17 5v2.4L-2 4zM2 -3L17 5v2.4L2 4z" fill="currentColor"/><path d="M-1.8 11L-7 15v1.6L-1.8 15zM1.8 11L7 15v1.6L1.8 15z" fill="currentColor"/><rect x="-9" y="1.5" width="2" height="4" rx="1" fill="currentColor" opacity=".7"/><rect x="7" y="1.5" width="2" height="4" rx="1" fill="currentColor" opacity=".7"/><rect x="-1.2" y="-15" width="2.4" height="2.4" rx="1" style="fill:var(--blue)"/></symbol>');
 // ---- multiplayer chooser ----
 function multiPick(){setupHead('Multiplayer');setQ('Fly against friends','Multiplayer');
   overlay(`<h2>Multiplayer</h2><p class="muted">Pick how you want to play.</p>
@@ -963,9 +983,13 @@ let armed2=false;$('#reset2').onclick=e=>{const b=e.target;if(!armed2){armed2=tr
   store[mapKey]={};store.hist=store.hist.filter(h=>h.m!==mapKey);delete store.clock[mapKey];delete store.daily[mapKey];save();armed2=false;b.textContent='Reset progress';paint();setMode(mode)};
 
 // ---- instrument strip selects ----
-function syncSel(){const ms=$('#modeSel');ms.value=(mode==='party'||mode==='race')?'multi':mode;
-  const rs=$('#regSel'),opts=REGIONS[mapKey];if(rs.dataset.k!==mapKey){rs.innerHTML=opts.map(r=>`<option value="${esc(r)}">${esc(r==='All'?(mapKey==='us'?'All 50 states':'Whole world'):r)}</option>`).join('');rs.dataset.k=mapKey}rs.value=region}
+function syncSel(){if(typeof syncType==='function')syncType();const ms=$('#modeSel');ms.value=(mode==='party'||mode==='race')?'multi':mode;
+  const rs=$('#regSel'),opts=REGIONS[mapKey];if(rs.dataset.k!==mapKey){rs.innerHTML=opts.map(r=>`<option value="${esc(r)}">${esc(r==='All'?(mapKey==='us'?'All 50':'World'):r)}</option>`).join('');rs.dataset.k=mapKey}rs.value=region}
 $('#modeSel').onchange=e=>setMode(e.target.value);
+$('#typeSel').value=store.qt||'mix';
+$('#typeSel').onchange=e=>{store.qt=e.target.value;save();if(mode==='mix'||mode==='clock')newRound();else setMode('mix')};
+function syncType(){const ts=$('#typeSel');ts.hidden=!(mode==='mix'||mode==='clock');if(mode==='clock'){ts.querySelector('[value=identify]').disabled=true}else ts.querySelector('[value=identify]').disabled=false}
+
 $('#regSel').onchange=e=>{region=e.target.value;if(mode==='daily')mode='mix';draw();setMode(mode)};
 drawBadges();setMap(mapKey);
 // ---- themes ----
@@ -974,7 +998,7 @@ function applySkin(k){if(!SKINS[k])k='cockpit';document.documentElement.dataset.
   const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=SKINS[k][1];drawHeli&&drawHeli()}
 function skinPicker(){const g=$('#spgrid');g.innerHTML=SKIN_ORDER.map(k=>{const[n,h,sea,land,acc,gold,red]=SKINS[k];
   const stripes=k==='flag'?`<i style="left:0;right:0;top:12px;height:4px;background:repeating-linear-gradient(90deg,${red} 0 8px,#fff 8px 16px)"></i>`:'';
-  return `<button class="sp" data-skin="${k}" aria-pressed="${store.skin===k}"><span class="pv" style="display:block;background:${sea}"><i style="left:0;right:0;top:0;height:12px;background:${h}"></i>${stripes}<i style="left:16%;top:26px;width:46%;height:30px;border-radius:6px 14px 8px 12px;background:${land}"></i><i style="left:44%;top:34px;width:14px;height:12px;border-radius:3px;background:${gold}"></i><i style="right:12%;top:30px;width:26px;height:8px;border-radius:4px;background:${acc}"></i></span><span class="nm">${n}</span></button>`}).join('');
+  return `<button class="sp" data-skin="${k}" aria-pressed="${store.skin===k}"><span class="pv" style="display:block;background:${sea}"><i style="left:0;right:0;top:0;height:12px;background:${h}"></i>${stripes}<i style="left:16%;top:26px;width:46%;height:30px;border-radius:6px 14px 8px 12px;background:${land}"></i><i style="left:44%;top:34px;width:14px;height:12px;border-radius:3px;background:${gold}"></i><svg viewBox="-20 -20 40 40" style="position:absolute;right:7%;top:18px;width:38px;height:38px;color:${VEHCOL[k]};--blue:${acc};--bg:${sea}"><use href="#veh-${VEHICLE[k]}" x="-20" y="-20" width="40" height="40"/></svg></span><span class="nm">${n}<small>${VEHNAME[k]}</small></span></button>`}).join('');
   $('#skinpick').hidden=false}
 $('#spgrid').addEventListener('click',e=>{const b=e.target.closest('[data-skin]');if(!b)return;applySkin(b.dataset.skin);$('#skinpick').hidden=true});
 $('#skinpick').addEventListener('click',e=>{if(e.target.id==='skinpick'&&store.skin)$('#skinpick').hidden=true});

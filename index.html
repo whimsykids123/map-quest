@@ -683,8 +683,12 @@ const pts=new Map();let downAt=null,moved=0,pinch0=null,lastXY=[0,0];
 
 // single tap = pick (after a short wait), double tap = zoom in at that spot
 let tapT=0,tapXY=null;
+// a tap that lands in the water next to a small place (Hawaii's islands, tiny states/countries) still counts for it
+function nearId(x,y){if(!vb)return null;const r=svg.getBoundingClientRect(),ux=vb.w/r.width,uy=vb.h/r.height,mx=vb.x+(x-r.left)*ux,my=vb.y+(y-r.top)*uy,px=26*ux,py=26*uy;let best=null,bd=1e9;
+  for(const i of pool()){if(!i.q||!i.b)continue;const b=i.b;if((b[2]-b[0])/ux>130||(b[3]-b[1])/uy>130)continue;
+    if(mx<b[0]-px||mx>b[2]+px||my<b[1]-py||my>b[3]+py)continue;const d=Math.hypot(mx-i.c[0],my-i.c[1]);if(d<bd){bd=d;best=i.id}}return best}
 function tapAt(x,y,el){if(tapT&&tapXY&&Math.hypot(x-tapXY[0],y-tapXY[1])<40){clearTimeout(tapT);tapT=0;tapXY=null;cancelAnimationFrame(anim);zoomAt(1/2.2,x,y);return}
-  clearTimeout(tapT);tapXY=[x,y];const id=el&&el.dataset.id;tapT=setTimeout(()=>{tapT=0;tapXY=null;if(id)pick(id)},260)}
+  clearTimeout(tapT);tapXY=[x,y];const id=(el&&el.dataset.id)||nearId(x,y);tapT=setTimeout(()=>{tapT=0;tapXY=null;if(id)pick(id)},260)}
 svg.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;svg.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);downAt={t:e.target};moved=0;if(pts.size===2){const[a,b]=[...pts.values()];pinch0=Math.hypot(a[0]-b[0],a[1]-b[1])}});
 svg.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;if(!pts.has(e.pointerId)){hover(e);return}
   const prev=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
@@ -977,15 +981,20 @@ async function raceJoin(){const code=String($('#rcode')?.value||'').replace(/[^0
 function raceLeave(quiet){const p=RX.peer;clearInterval(RX.hb);if(p&&RX.host&&RX.code){try{p.publish(TOP(RX.code)+'/g','',{qos:1,retain:true})}catch(e){}}
   Object.assign(RX,{peer:null,conn:null,conns:[],host:false,code:'',me:'',players:{},g:null});setTimeout(()=>{try{p&&p.end()}catch(e){}},400);$('#rboard').hidden=true}
 function bcast(m){if(RX.host&&RX.code)mpub(TOP(RX.code)+'/g',m)}
-function boardOut(){if(RX.host&&RX.code)mpub(TOP(RX.code)+'/g',{t:'board',players:RX.players,gid:RX.g?RX.g.id:null,ts:Date.now()},true);onBoard()}
+function boardOut(){if(RX.host&&RX.code){const ks=RX.bwin?Object.keys(RX.bwin).map(Number):[],q=ks.length?Math.max(...ks):null,w=q==null?null:RX.bwin[q],wid=w&&w!=='next'?w:null;
+  mpub(TOP(RX.code)+'/g',{t:'board',players:RX.players,gid:RX.g?RX.g.id:null,ts:Date.now(),q,w:wid,wn:wid?(RX.players[wid]?.nick||'Player'):''},true)}onBoard()}
 function hostRecv(c,d){if(!d||typeof d!=='object')return;
   if(d.t==='hi'){const P0=RX.players[c.peer];RX.players[c.peer]=P0?{...P0,nick:cleanNick(d.nick)}:{nick:cleanNick(d.nick),i:0,s:0,done:0};boardOut();if(RX.g&&round&&round.race&&!round.done)c.send({t:'start',g:RX.g})}
   else if(d.t==='buzz'||d.t==='out'||d.t==='done')hostBuzz(c.peer,d);
   else if(d.t==='p'){const P=RX.players[c.peer];if(P&&RX.g&&d.gid===RX.g.id){P.i=Math.max(0,+d.i||0);P.s=Math.max(0,+d.s||0);P.done=!!d.done}boardOut()}
   else if(d.t==='rx'&&EMO.includes(d.e)){const n=RX.players[c.peer]?.nick||'Player';bcast({t:'rx',nick:n,e:d.e});showRx(n,d.e)}}
 function guestRecv(d){if(!d||typeof d!=='object')return;
-  if(d.t==='board'&&d.players&&typeof d.players==='object'){const P={};for(const[k,v]of Object.entries(d.players).slice(0,12)){if(v&&typeof v==='object')P[k]={nick:cleanNick(v.nick),i:Math.max(0,+v.i||0),s:Math.max(0,+v.s||0),done:!!v.done,host:!!v.host}}RX.players=P;onBoard()}
-  else if(d.t==='start'&&d.g)startRace(d.g);
+  if(d.t==='board'&&d.players&&typeof d.players==='object'){const P={};for(const[k,v]of Object.entries(d.players).slice(0,12)){if(v&&typeof v==='object')P[k]={nick:cleanNick(v.nick),i:Math.max(0,+v.i||0),s:Math.max(0,+v.s||0),done:!!v.done,host:!!v.host}}RX.players=P;onBoard();
+    // catch-up: if this phone missed the host's "next question" message, the scoreboard update brings it back in step
+    if(d.q!=null&&round&&round.race&&round.sync&&!round.done&&RX.g&&d.gid===RX.g.id){const q=+d.q;
+      if(round.buzz){if(!(round.lastQw>=q)&&round.i<=q)onQwin({qi:q,id:d.w||null,nick:d.wn||''})}
+      else if(!(round.lastQn>=q)&&(round.i<=q||(round.i===q+1&&locked)))onQnext({qi:q})}}
+  else if(d.t==='start'&&d.g){if(RX.g&&RX.g.id===d.g.id)return;startRace(d.g)}
   else if(d.t==='qwin')onQwin(d);
   else if(d.t==='qnext')onQnext(d);
   else if(d.t==='rx'&&EMO.includes(d.e))showRx(cleanNick(d.nick),d.e)}
@@ -1004,7 +1013,7 @@ function renderLobby(){if(mode!=='race'||round)return;const ps=plist(),M=M_label
   if($('#rn'))$('#rn').onchange=e=>{store.raceN=+e.target.value;save()};if($('#rstyle'))$('#rstyle').onchange=e=>{store.raceStyle=e.target.value;save()};if($('#rqt'))$('#rqt').onchange=e=>{store.raceQt=e.target.value;save()};renderRBoard()}
 const M_label=()=>`${mapKey==='us'?'USA':'World'} · ${region==='All'?(mapKey==='us'?'All 50':'Whole world'):region}`;
 function raceStart(){if(!RX.host)return;const g={id:Math.random().toString(36).slice(2,8),seed:Math.floor(Math.random()*1e9),map:mapKey,region,n:store.raceN||10,buzz:store.raceStyle==='buzz'?1:0,qt:store.raceQt||'find'};
-  RX.g=g;for(const p of Object.values(RX.players)){p.i=0;p.s=0;p.done=0}bcast({t:'start',g});boardOut();startRace(g)}
+  RX.bwin={};RX.bout={};RX.bdone={};RX.g=g;for(const p of Object.values(RX.players)){p.i=0;p.s=0;p.done=0}bcast({t:'start',g});boardOut();startRace(g)}
 function seededQueue(seed,n){let h=seed>>>0;const rnd=()=>{h+=0x6D2B79F5;let t=h;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296};
   const ids=pool().map(i=>i.id).sort();for(let k=ids.length-1;k>0;k--){const j=Math.floor(rnd()*(k+1));[ids[k],ids[j]]=[ids[j],ids[k]]}return ids.slice(0,n)}
 function applyMap(k){mapKey=k;store.map=k;save();$('#t-us').setAttribute('aria-pressed',k==='us');$('#t-world').setAttribute('aria-pressed',k==='world');vb=null;draw();const fb0=fitBox([0,0,M().w,M().h]);baseW=fb0.w;setVB(fb0)}
@@ -1023,7 +1032,7 @@ function buzzTick(){clearInterval(clockT);if(!round||!round.sync)return;const en
 function buzzSend(m){if(RX.host)hostBuzz(RX.me,m);else{try{RX.conn&&RX.conn.send(m)}catch(e){}}}
 function hostQTimer(qi){clearTimeout(RX.bT);RX.bT=setTimeout(()=>{if(RX.bwin&&!(qi in RX.bwin)){if(round&&round.buzz)hostDecide(qi,null);else hostNext(qi)}},BUZZ_S*1000+800)}
 function hostNext(qi){if(!RX.bwin||qi in RX.bwin)return;RX.bwin[qi]='next';clearTimeout(RX.bT);const m={t:'qnext',qi};bcast(m);onQnext(m);if(round&&qi+1<round.total)setTimeout(()=>hostQTimer(qi+1),1800)}
-function onQnext(m){if(!round||!round.sync||round.done)return;const qi=+m.qi;
+function onQnext(m){if(!round||!round.sync||round.done)return;const qi=+m.qi;if(round.lastQn>=qi)return;round.lastQn=qi;
   if(round.i===qi){if(!locked){locked=true;clearInterval(clockT);round.combo=0;round.res[round.i]='x';round.miss.push(cur.n);showIc=cur.id;clearMarks();pulse(cur.id);bigIc(cur);snd(SFX.bad);celebrate(false,"Time's up",cur.n);setQ("Time's up — here it is",cur.n,factLine(cur),'+0','no');if(qtype==='name')for(const b of $('#choices').children)b.classList.toggle('right',b.dataset.ch===cur.id);acts([])}round.i++;head();racePush();autoNext(1900)}
   else if(round.i===qi+1){autoNext(700)}
   else if(round.i<qi){round.i=qi+1;locked=true;autoNext(300)}}
@@ -1034,7 +1043,7 @@ function hostBuzz(from,d){if(!RX.host||!RX.bwin||!RX.players[from])return;const 
   if(d.t==='done'){if(round&&round.buzz)return;(RX.bdone[qi]=RX.bdone[qi]||new Set).add(from);if(RX.bdone[qi].size>=Object.keys(RX.players).length)hostNext(qi);return}
   if(d.t==='buzz')hostDecide(qi,from);
   else if(d.t==='out'){(RX.bout[qi]=RX.bout[qi]||new Set).add(from);if(RX.bout[qi].size>=Object.keys(RX.players).length)hostDecide(qi,null)}}
-function onQwin(m){if(!round||!round.race||!round.buzz||round.done)return;const qi=+m.qi;if(qi!==round.i){if(qi>round.i){round.i=qi;ask()}else return}
+function onQwin(m){if(!round||!round.race||!round.buzz||round.done)return;const qi=+m.qi;if(qi!==round.i){if(qi>round.i){round.i=qi;ask()}else return}round.lastQw=qi;
   locked=true;clearTimeout(advT);clearInterval(clockT);const meWon=m.id===RX.me;showIc=cur.id;clearMarks();mark(cur.id,meWon?'okf':'hl');bigIc(cur);
   if(meWon){round.score+=100;round.right++;round.combo++;round.best=Math.max(round.best,round.combo);round.res[round.i]='a';flyTo2(cur);snd(SFX.ok);
     celebrate(true,round.combo>=3?`${round.combo} in a row!`:'First!','+100');setQ('You got it first!',cur.n,factLine(cur),'+100','ok')}

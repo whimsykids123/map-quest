@@ -760,11 +760,11 @@ function ask(){
   if(round.party)round.party.turn=round.i%round.party.players.length;
   cur=next();if(!cur){setQ('','Nothing to quiz here');return}round.used.push(cur.id);store.recent=[cur.id,...(store.recent||[]).filter(x=>x!==cur.id)].slice(0,Math.min(20,Math.floor(pool().length*.4)));
   const QT=store.qt||'mix',ROT=['find','name','clue','capq'],QMAP={states:'find',capitals:'clue',identify:'name',capq:'capq'};
-  qtype=round.race?'find':round.party?(round.party.type==='mix'?ROT[Math.floor(round.i/round.party.players.length)%4]:'find'):mode==='clock'?(QT==='capitals'||QT==='capq'?'clue':'find'):mode==='daily'?ROT[round.i%4]:(QMAP[QT]||ROT[round.i%4]);t0=performance.now();head();
+  qtype=round.race?(round.rqt||'find'):round.party?(round.party.type==='mix'?ROT[Math.floor(round.i/round.party.players.length)%4]:'find'):mode==='clock'?(QT==='capitals'||QT==='capq'?'clue':'find'):mode==='daily'?ROT[round.i%4]:(QMAP[QT]||ROT[round.i%4]);t0=performance.now();head();
   const hs=round.clock?[['skip','Skip']]:[['hint','Hint'],['skip','Show']];
   if(qtype==='capq'&&!cur.cap)qtype='find';
-  if(qtype==='find'){setQ(`${pre()}Tower: proceed to`,cur.n);acts(round.race?[['skip','Skip']]:hs)}
-  if(qtype==='clue'){setQ(`${pre()}Tower: proceed to the ${noun()} whose capital is`,cur.cap||cur.n,'');acts(hs)}
+  if(qtype==='find'){setQ(`${pre()}Tower: proceed to`,cur.n);acts(round.race?[['skip',round.buzz?'Pass':'Skip']]:hs)}
+  if(qtype==='clue'){setQ(`${pre()}Tower: proceed to the ${noun()} whose capital is`,cur.cap||cur.n,'');acts(round.race?[['skip',round.buzz?'Pass':'Skip']]:hs)}
   if(qtype==='name'){
     setQ(`${pre()}Identify the flashing ${noun()}`,'Where are we?');acts([['skip','Show']]);pulse(cur.id);
     const P=round.queue?items().filter(i=>i.q):pool();
@@ -796,6 +796,7 @@ function celebrate(ok,txt,sub,small){const fig=$('#fig');if(!fig)return;fig.quer
   try{navigator.vibrate&&navigator.vibrate(ok?[30,40,60]:[120])}catch(e){}}
 const CHEERS=['Correct'],HOT=['in a row'];
 function correct(){
+  if(round&&round.race&&round.buzz){if(locked)return;locked=true;setQ('Locking in…',cur.n,'','','ok');buzzSend({t:'buzz',qi:round.i});return}
   const first=tries===0&&!round.hint;locked=true;const secs=(performance.now()-t0)/1000;
   let pts=tries===0?100:tries===1?50:25;if(round.hint)pts=Math.round(pts/2);
   if(first){round.combo++;round.right++}else round.combo=0;
@@ -818,11 +819,13 @@ function pick(id){
   if(mode==='study'){studySel=id;clearMarks();mark(id,'hl');bigIc(i);const p=prog()[id];setQ(i.r||'',i.n,factLine(i),p&&(p.r||p.w)?`Your record: ${p.r} right, ${p.w} missed`:'','ok');return}
   if(locked||qtype==='name'||qtype==='capq'||!round)return;
   if(id===cur.id)correct();
+  else if(round.race&&round.buzz){mark(id,'badf',1100);locked=true;wrongMsg(`Negative — that's ${i.n}. You're out this round`);buzzSend({t:'out',qi:round.i})}
   else{tries++;mark(id,'badf',1100);
     if(round.clock){round.end-=2000;wrongMsg(`Negative — that's ${i.n}. −2 seconds`);if(tries>=3)reveal();return}
     if(round.fuel!=null){round.fuel-=10;head();if(round.fuel<=0){reveal();return}}if(tries>=3)reveal();else wrongMsg(`Negative — that's ${i.n}. ${3-tries} ${3-tries===1?'try':'tries'} left`)}
 }
 $('#choices').addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(!b||locked)return;
+  if(round&&round.race&&round.buzz){if(b.dataset.ch===cur.id){b.classList.add('right');correct()}else{b.classList.add('wrong');locked=true;wrongMsg("Negative — you're out this round");buzzSend({t:'out',qi:round.i})}return}
   if(b.dataset.ch===cur.id){b.classList.add('right');correct()}else{b.classList.add('wrong');tries++;if(round.fuel!=null){round.fuel-=10;head();if(round.fuel<=0){reveal();return}}if(tries>=2)reveal();else wrongMsg('Negative — one more try')}});
 function finish(){
   if(!round||round.done)return;round.done=true;stopTimers();locked=true;
@@ -849,7 +852,7 @@ function finish(){
 }
 document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
   if(k==='reset'){const b=a;if(b.dataset.armed){store[mapKey]={};store.hist=store.hist.filter(h=>h.m!==mapKey);delete store.clock[mapKey];delete store.daily[mapKey];save();paint();b.textContent='Progress reset';delete b.dataset.armed}else{b.dataset.armed=1;b.textContent='Tap again to erase';setTimeout(()=>{if(b.dataset.armed){delete b.dataset.armed;b.textContent='Reset progress'}},3000)}}
-  if(k==='again'){if(mode==='party')startParty();else if(mode==='race')raceStart();else newRound()}if(k==='skip'&&!locked)reveal();
+  if(k==='again'){if(mode==='party')startParty();else if(mode==='race')raceStart();else newRound()}if(k==='skip'&&!locked){if(round&&round.race&&round.buzz){locked=true;wrongMsg('Passed — waiting for the others');buzzSend({t:'out',qi:round.i})}else reveal()}
   if(k==='hint'&&!locked&&!round.hint){round.hint=1;const c=cur.c,s=mapKey==='us'?380:260,o=(Math.random()-.5)*s*.4;
     flyTo(fitBox([c[0]-s/2+o,c[1]-s*.3,c[0]+s/2+o,c[1]+s*.3],0));const f=$('#fb');f.textContent=`It's somewhere in this area${cur.r&&region==='All'?' — '+cur.r:''}`;f.className='fb';syncBanner()}});
 document.addEventListener('keydown',e=>{if((qtype==='name'||qtype==='capq')&&!locked&&/^[1-4]$/.test(e.key)){const b=$('#choices').children[+e.key-1];if(b)b.click()}});
@@ -960,11 +963,13 @@ function bcast(m){if(RX.host&&RX.code)mpub(TOP(RX.code)+'/g',m)}
 function boardOut(){if(RX.host&&RX.code)mpub(TOP(RX.code)+'/g',{t:'board',players:RX.players,gid:RX.g?RX.g.id:null,ts:Date.now()},true);onBoard()}
 function hostRecv(c,d){if(!d||typeof d!=='object')return;
   if(d.t==='hi'){const P0=RX.players[c.peer];RX.players[c.peer]=P0?{...P0,nick:cleanNick(d.nick)}:{nick:cleanNick(d.nick),i:0,s:0,done:0};boardOut();if(RX.g&&round&&round.race&&!round.done)c.send({t:'start',g:RX.g})}
+  else if(d.t==='buzz'||d.t==='out')hostBuzz(c.peer,d);
   else if(d.t==='p'){const P=RX.players[c.peer];if(P&&RX.g&&d.gid===RX.g.id){P.i=Math.max(0,+d.i||0);P.s=Math.max(0,+d.s||0);P.done=!!d.done}boardOut()}
   else if(d.t==='rx'&&EMO.includes(d.e)){const n=RX.players[c.peer]?.nick||'Player';bcast({t:'rx',nick:n,e:d.e});showRx(n,d.e)}}
 function guestRecv(d){if(!d||typeof d!=='object')return;
   if(d.t==='board'&&d.players&&typeof d.players==='object'){const P={};for(const[k,v]of Object.entries(d.players).slice(0,12)){if(v&&typeof v==='object')P[k]={nick:cleanNick(v.nick),i:Math.max(0,+v.i||0),s:Math.max(0,+v.s||0),done:!!v.done,host:!!v.host}}RX.players=P;onBoard()}
   else if(d.t==='start'&&d.g)startRace(d.g);
+  else if(d.t==='qwin')onQwin(d);
   else if(d.t==='rx'&&EMO.includes(d.e))showRx(cleanNick(d.nick),d.e)}
 function onBoard(){renderRBoard();if(mode!=='race')return;if(!round)renderLobby();else if(round.race&&round.done)renderRaceEnd()}
 const plist=()=>Object.entries(RX.players).map(([id,p])=>({id,...p})).sort((a,b)=>b.s-a.s||b.i-a.i);
@@ -973,12 +978,14 @@ function renderLobby(){if(mode!=='race'||round)return;const ps=plist(),M=M_label
    <p class="muted">Friends open Map Quest, tap <b>Online Race</b>, and join with this code.</p>
    <div class="plist">${ps.map(p=>`<div><span>${esc(p.nick)}${p.id===RX.me?' (you)':''}</span><span>${p.host?'host':'ready'}</span></div>`).join('')}</div>
    ${RX.host?`<div class="setup"><p class="muted" style="margin:0">Map: <b>${esc(M)}</b> — change it with the buttons above</p>
+   <label class="muted">Race style <select id="rstyle"><option value="speed" ${store.raceStyle!=='buzz'?'selected':''}>Speed race — everyone at own pace</option><option value="buzz" ${store.raceStyle==='buzz'?'selected':''}>First to answer — one winner per question</option></select></label>
+   <label class="muted">Questions type <select id="rqt"><option value="find" ${(store.raceQt||'find')==='find'?'selected':''}>States / countries</option><option value="clue" ${store.raceQt==='clue'?'selected':''}>Capitals</option><option value="name" ${store.raceQt==='name'?'selected':''}>Identify (4 choices)</option></select></label>
    <label class="muted">Questions <select id="rn">${[5,10,15,20].map(v=>`<option ${v===(store.raceN||10)?'selected':''}>${v}</option>`).join('')}</select></label>
    <button class="btn go" data-act="rstart">Start the race${ps.length>1?'':' (just you so far)'}</button></div>`:'<p><b>Waiting for the host to start…</b></p>'}
    <button class="btn" data-act="rquit" style="margin-top:10px">Leave race</button>`);
-  if($('#rn'))$('#rn').onchange=e=>{store.raceN=+e.target.value;save()};renderRBoard()}
+  if($('#rn'))$('#rn').onchange=e=>{store.raceN=+e.target.value;save()};if($('#rstyle'))$('#rstyle').onchange=e=>{store.raceStyle=e.target.value;save()};if($('#rqt'))$('#rqt').onchange=e=>{store.raceQt=e.target.value;save()};renderRBoard()}
 const M_label=()=>`${mapKey==='us'?'USA':'World'} · ${region==='All'?(mapKey==='us'?'All 50':'Whole world'):region}`;
-function raceStart(){if(!RX.host)return;const g={id:Math.random().toString(36).slice(2,8),seed:Math.floor(Math.random()*1e9),map:mapKey,region,n:store.raceN||10};
+function raceStart(){if(!RX.host)return;const g={id:Math.random().toString(36).slice(2,8),seed:Math.floor(Math.random()*1e9),map:mapKey,region,n:store.raceN||10,buzz:store.raceStyle==='buzz'?1:0,qt:store.raceQt||'find'};
   RX.g=g;for(const p of Object.values(RX.players)){p.i=0;p.s=0;p.done=0}bcast({t:'start',g});boardOut();startRace(g)}
 function seededQueue(seed,n){let h=seed>>>0;const rnd=()=>{h+=0x6D2B79F5;let t=h;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296};
   const ids=pool().map(i=>i.id).sort();for(let k=ids.length-1;k>0;k--){const j=Math.floor(rnd()*(k+1));[ids[k],ids[j]]=[ids[j],ids[k]]}return ids.slice(0,n)}
@@ -987,11 +994,26 @@ function startRace(g){if(!g||!DATA[g.map]||!REGIONS[g.map].includes(g.region))re
   if(mode!=='race'){mode='race';document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode==='race'))}
   if(g.map!==mapKey)applyMap(g.map);if(region!==g.region){region=g.region;draw()}
   RX.g=g;round=null;stopTimers();let k=3;
-  const tick=()=>{if(mode!=='race'||RX.g!==g)return;if(k>0){overlay(`<p class="muted">Get ready…</p><div class="code" style="font-size:72px">${k}</div><p class="muted">${esc(M_label())} · ${n} questions</p>`);snd(SFX.tick);k--;setTimeout(tick,900);return}
-    const q=seededQueue(g.seed,n);round={...mpBase(),race:true,total:q.length,queue:q,nm:0};heliHome();$('#over').classList.remove('on');fitRegion();renderRBoard();ask();racePush()};
+  const tick=()=>{if(mode!=='race'||RX.g!==g)return;if(k>0){overlay(`<p class="muted">Get ready…</p><div class="code" style="font-size:72px">${k}</div><p class="muted">${esc(M_label())} · ${n} questions · ${g.buzz?'First to answer':'Speed race'}</p>`);snd(SFX.tick);k--;setTimeout(tick,900);return}
+    const q=seededQueue(g.seed,n);round={...mpBase(),race:true,total:q.length,queue:q,nm:0,buzz:!!g.buzz,rqt:['find','clue','name'].includes(g.qt)?g.qt:'find'};if(RX.host&&g.buzz){RX.bwin={};RX.bout={};hostQTimer(0)}heliHome();$('#over').classList.remove('on');fitRegion();renderRBoard();ask();racePush()};
   tick()}
 function racePush(){if(!round||!round.race||!RX.g)return;const me={gid:RX.g.id,i:round.i,s:round.score,done:!!round.done};
   if(RX.host){const P=RX.players[RX.me];if(P)Object.assign(P,{i:me.i,s:me.s,done:me.done});boardOut()}else{try{RX.conn&&RX.conn.open&&RX.conn.send({t:'p',...me})}catch(e){}}}
+function buzzSend(m){if(RX.host)hostBuzz(RX.me,m);else{try{RX.conn&&RX.conn.send(m)}catch(e){}}}
+function hostQTimer(qi){clearTimeout(RX.bT);RX.bT=setTimeout(()=>{if(RX.bwin&&!(qi in RX.bwin))hostDecide(qi,null)},25000)}
+function hostDecide(qi,id){if(!RX.bwin||qi in RX.bwin)return;RX.bwin[qi]=id;clearTimeout(RX.bT);const m={t:'qwin',qi,id,nick:id?(RX.players[id]?.nick||'Player'):''};bcast(m);onQwin(m);
+  if(RX.g&&qi+1<(round?round.total:0))setTimeout(()=>hostQTimer(qi+1),2600)}
+function hostBuzz(from,d){if(!RX.host||!RX.bwin||!RX.players[from])return;const qi=+d.qi;if(!(qi>=0)||qi in RX.bwin)return;
+  if(d.t==='buzz')hostDecide(qi,from);
+  else if(d.t==='out'){(RX.bout[qi]=RX.bout[qi]||new Set).add(from);if(RX.bout[qi].size>=Object.keys(RX.players).length)hostDecide(qi,null)}}
+function onQwin(m){if(!round||!round.race||!round.buzz||round.done)return;const qi=+m.qi;if(qi!==round.i){if(qi>round.i){round.i=qi;ask()}else return}
+  locked=true;clearTimeout(advT);const meWon=m.id===RX.me;showIc=cur.id;clearMarks();mark(cur.id,meWon?'okf':'hl');bigIc(cur);
+  if(meWon){round.score+=100;round.right++;round.combo++;round.best=Math.max(round.best,round.combo);round.res[round.i]='a';flyTo2(cur);snd(SFX.ok);
+    celebrate(true,round.combo>=3?`${round.combo} in a row!`:'First!','+100');setQ('You got it first!',cur.n,factLine(cur),'+100','ok')}
+  else{round.combo=0;round.res[round.i]=m.id?'h':'x';snd(m.id?SFX.bad:SFX.tick);
+    celebrate(false,m.id?`${cleanNick(m.nick)} got it`:'Nobody got it',cur.n);setQ(m.id?`${cleanNick(m.nick)} answered first`:'Nobody got it — here it is',cur.n,factLine(cur),'+0','no')}
+  if(qtype==='name')for(const b of $('#choices').children)b.classList.toggle('right',b.dataset.ch===cur.id);
+  round.i++;head();acts([]);racePush();autoNext(2500)}
 function raceEnd(){store.xp+=round.score;if(store.day!==today()){store.streak=store.day===yday()?(store.streak||0)+1:1;store.day=today()}save();paint();racePush();clearMarks();renderRaceEnd()}
 function renderRaceEnd(){const ps=plist(),all=ps.every(p=>p.done),M=['1.','2.','3.'];
   const top=ps[0],tie=ps.length>1&&ps[1].s===top.s,win=all&&top?(tie?"It's a tie":top.id===RX.me?'You win':`${top.nick} wins`):'Waiting for others…';
